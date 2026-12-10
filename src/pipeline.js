@@ -10,6 +10,7 @@
  * Real deliveries and sample data both call `processEvent`; only the Apple
  * client differs (AscApiClient vs SampleClient).
  */
+import { createHash } from 'node:crypto';
 import { tokenize, findDuplicate } from './core/similarity.js';
 import { normalizeFeedback, normalizeBuild, normalizeAppStoreVersion, stateLabel, REJECTED_VERSION_STATES, RELEASED_VERSION_STATES } from './apple/normalize.js';
 import { JiraClient } from './jira/client.js';
@@ -301,6 +302,18 @@ function issuePropertyFor(bug) {
   };
 }
 
+/**
+ * Pseudonymous tester id: a salted SHA-256 of Apple's tester id (or email or
+ * name when Apple sends no id), cut to 16 hex characters. Enough to count
+ * unique testers; useless for finding out who they are.
+ */
+async function testerKeyFor(tester, store) {
+  const identity = tester.id || (tester.email && tester.email.toLowerCase()) || tester.name;
+  if (!identity) return null;
+  const salt = await store.getTesterSalt();
+  return createHash('sha256').update(`${salt}:${identity}`).digest('hex').slice(0, 16);
+}
+
 async function handleFeedback(event, ctx) {
   const kind = event.kind === 'feedback-crash' ? 'crash' : 'screenshot';
   const existing = await ctx.store.getFeedback(event.instanceId);
@@ -312,6 +325,7 @@ async function handleFeedback(event, ctx) {
   if (!response) return { status: 'skipped', message: `Feedback ${event.instanceId} no longer exists in App Store Connect` };
   const crashLog = kind === 'crash' ? await ctx.client.getCrashLog(event.instanceId) : null;
   const feedback = normalizeFeedback(response, { kind, crashLog });
+  const testerKey = await testerKeyFor(feedback.tester, ctx.store);
   const build = feedback.build.id ? (await ctx.store.getBuild(feedback.build.number)) || (await loadBuild(feedback.build.id, ctx)) : null;
 
   const tokens = tokenize(feedback.comment);
@@ -344,7 +358,7 @@ async function handleFeedback(event, ctx) {
       ...bug,
       reports: [...bug.reports, feedback.id],
       builds: newBuild ? [...bug.builds, feedback.build.number] : bug.builds,
-      testers: [...new Set([...bug.testers, feedback.tester.email || feedback.tester.name].filter(Boolean))],
+      testers: [...new Set([...bug.testers, testerKey].filter(Boolean))],
       devices: [...new Set([...bug.devices, feedback.device.name])],
       osVersions: [...new Set([...(bug.osVersions || []), feedback.device.osVersion].filter(Boolean))],
       lastReportAt: feedback.createdDate,
@@ -353,7 +367,7 @@ async function handleFeedback(event, ctx) {
     await ctx.store.saveBug(updated);
     await ctx.jira.setProperty(issueKey, ISSUE_PROPERTY, issuePropertyFor(updated));
     if (newBuild) await ctx.jira.tryUpdateFields(issueKey, { labels: [{ add: `build-${feedback.build.number}` }] });
-    message = `Merged ${kind} feedback from ${feedback.tester.name || 'a tester'} into ${issueKey} (now ${updated.reports.length} reports)`;
+    message = `Merged ${kind} feedback from another tester into ${issueKey} (now ${updated.reports.length} reports)`;
   } else {
     const issueType = JiraClient.pickIssueType(ctx.project, ['Bug', 'Task']);
     const summary = summaryFor(feedback);
@@ -389,7 +403,7 @@ async function handleFeedback(event, ctx) {
       appVersion: build?.marketingVersion || null,
       builds: feedback.build.number ? [feedback.build.number] : [],
       reports: [feedback.id],
-      testers: [feedback.tester.email || feedback.tester.name].filter(Boolean),
+      testers: [testerKey].filter(Boolean),
       devices: [feedback.device.name],
       osVersions: [feedback.device.osVersion].filter(Boolean),
       firstReportAt: feedback.createdDate,
@@ -398,12 +412,13 @@ async function handleFeedback(event, ctx) {
     };
     await ctx.store.saveBug(bug);
     await ctx.jira.setProperty(issueKey, ISSUE_PROPERTY, issuePropertyFor(bug));
-    message = `Filed ${kind} feedback from ${feedback.tester.name || 'a tester'} as ${issueKey}: ${summary}`;
+    message = `Filed ${kind} feedback as ${issueKey}: ${summary}`;
   }
 
   // Keep the feedback itself (minus large crash logs) for the issue panel and Rovo.
   await ctx.store.saveFeedback({
     ...feedback,
+    tester: { key: testerKey },
     crashLog: feedback.crashLog ? feedback.crashLog.slice(0, 4000) : null,
     screenshots: feedback.screenshots.map((s) => ({ width: s.width, height: s.height })),
     issueKey,

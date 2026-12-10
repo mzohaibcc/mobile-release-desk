@@ -7,6 +7,7 @@ import { JiraClient } from '../src/jira/client.js';
 import { Store, MemoryKv } from '../src/store.js';
 import { sampleWebhookEvents } from '../src/sample/fixtures.js';
 import { createFakeJira } from './fake-jira.js';
+import { issueFeedback } from '../src/views.js';
 
 async function replaySample() {
   const fake = createFakeJira();
@@ -72,4 +73,28 @@ test('removing sample records leaves real data alone', async () => {
   await deps.store.deleteSampleRecords();
   const bugs = await deps.store.listBugs();
   assert.deepEqual(bugs.map((b) => b.issueKey), ['REAL-1']);
+});
+
+test('tester names and emails never reach app storage, only the Jira issue text', async () => {
+  const { deps, fake } = await replaySample();
+  const people = ['Amira Khan', 'Leo Park', 'Sofia Rossi', 'Jamal Reed', 'Mei Chen', '@example.com'];
+  const stored = JSON.stringify([...deps.store.kv.data.entries()]);
+  for (const p of people) assert.ok(!stored.includes(p), `app storage contains "${p}"`);
+
+  // The Jira issue itself still names the tester, so the team can follow up.
+  const loginBug = [...fake.state.issues.values()].find((i) => /Log in with Apple/i.test(i.fields.summary));
+  assert.match(JSON.stringify(loginBug.fields.description), /Amira Khan/);
+
+  // Tester counts and de-duplication still work on the pseudonymous keys.
+  const record = await deps.store.getBug(loginBug.key);
+  assert.equal(record.testers.length, 3);
+  assert.ok(record.testers.every((t) => /^[0-9a-f]{16}$/.test(t)), 'testers are stored as salted hashes');
+});
+
+test('the issue panel and Rovo show testers as "Tester N"', async () => {
+  const { deps, fake } = await replaySample();
+  const loginBug = [...fake.state.issues.values()].find((i) => /Log in with Apple/i.test(i.fields.summary));
+  const view = await issueFeedback(deps.store, loginBug.key);
+  assert.deepEqual(view.reports.map((r) => r.tester), ['Tester 1', 'Tester 2', 'Tester 3']);
+  assert.equal(view.testerCount, 3);
 });

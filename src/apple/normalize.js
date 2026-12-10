@@ -44,7 +44,10 @@ export function normalizeFeedback(response, { kind, crashLog = null } = {}) {
     kind: kind || (resource.type === 'betaFeedbackCrashSubmissions' ? 'crash' : 'screenshot'),
     createdDate: a.createdDate || null,
     comment: (a.comment || '').trim(),
+    // name/email are only written into the Jira issue text; app storage keeps a
+    // salted hash instead (see testerKeyFor in pipeline.js).
     tester: {
+      id: resource.relationships?.tester?.data?.id || null,
       name: testerName || null,
       email: a.email || tester?.attributes?.email || null
     },

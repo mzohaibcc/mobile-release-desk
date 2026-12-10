@@ -29,7 +29,7 @@ export async function issueFeedback(store, issueKey) {
       id: f.id,
       kind: f.kind,
       comment: f.comment,
-      tester: f.tester.name || f.tester.email,
+      tester: bug.testers.includes(f.tester?.key) ? `Tester ${bug.testers.indexOf(f.tester.key) + 1}` : 'Tester',
       device: f.device.name,
       os: f.device.osVersion,
       build: f.build.number,

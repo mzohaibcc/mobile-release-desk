@@ -11,8 +11,13 @@
  *   build:<number>         what we know about a build (version, states, feedback count)
  *   ver:<versionString>    an App Store version, its state history and Jira version id
  *   act:<time>:<rand>      activity log shown on the admin page
- * Secrets (encrypted): asc:keyId, asc:issuerId, asc:privateKey, asc:webhookSecret
+ * Secrets (encrypted): asc:keyId, asc:issuerId, asc:privateKey, asc:webhookSecret, tester:salt
+ *
+ * Privacy: no record stores a tester's name or email. Testers are identified by
+ * a salted hash; their names appear only in the Jira issue text.
  */
+
+import { randomBytes } from 'node:crypto';
 
 export class Store {
   constructor(kv) {
@@ -54,6 +59,19 @@ export class Store {
 
   setWebhookSecret(secret) {
     return this.kv.setSecret('asc:webhookSecret', secret);
+  }
+
+  /**
+   * Random per-install salt for hashing tester identities. Without it, a plain
+   * hash of an email could be reversed by hashing guessed addresses.
+   */
+  async getTesterSalt() {
+    let salt = await this.kv.getSecret('tester:salt');
+    if (!salt) {
+      salt = randomBytes(16).toString('hex');
+      await this.kv.setSecret('tester:salt', salt);
+    }
+    return salt;
   }
 
   // ---- Idempotency ----------------------------------------------------------------
