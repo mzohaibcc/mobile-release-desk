@@ -1,0 +1,228 @@
+modules:
+  # ---------------------------------------------------------------------------
+  # Rovo: agent, reusable skill, and the same actions exposed as MCP tools
+  # ---------------------------------------------------------------------------
+  rovo:agent:
+    - key: mrd-agent
+      name: Mobile Release Desk
+      description: Answers questions about TestFlight feedback, crashes, builds and
+        App Review status for your iOS app.
+      prompt: >
+        You are Mobile Release Desk, a release assistant for iOS app teams that
+        track their work in Jira. The app turns TestFlight tester feedback and
+        crash reports into Jira bugs (merging duplicates), mirrors App Store
+        versions as Jira versions, and opens a task when App Review rejects a
+        version.
+
+        Use the actions to answer from real data: - list-tester-bugs to see what
+        testers reported, optionally for one build number or app version. -
+        get-tester-feedback for every report, device and tester behind one Jira
+        issue. - get-crash-logs when a crash needs debugging. -
+        get-release-status for App Store review and TestFlight status of
+        versions and builds.
+
+        When the user is viewing a Jira issue and does not name one, use that
+        issue. Lead with the answer, then the evidence (issue keys, report
+        counts, builds, devices). Always mention Jira issue keys so the user can
+        open them. Rank bugs by how many testers hit them, and call out anything
+        that crashes, blocks sign-in or purchases, or appears on more than one
+        build. If a tool returns no data, say so plainly and suggest loading
+        sample data or connecting App Store Connect on the Mobile Release Desk
+        settings page. Never invent bugs, builds or testers.
+      conversationStarters:
+        - What did TestFlight testers report in the latest build?
+        - Why was our last App Store submission rejected?
+        - Which tester bugs should we fix before resubmitting?
+        - Triage this issue for me
+      followUpPrompt: Suggest the single most useful next step for the release, based
+        on the data you just used.
+      actions:
+        - list-tester-bugs
+        - get-tester-feedback
+        - get-crash-logs
+        - get-release-status
+      skills:
+        - triage-testflight-bug
+
+  rovo:skill:
+    - key: triage-testflight-bug
+      source:
+        dir: skills/triage-testflight-bug
+      dependencies:
+        tools:
+          - get-tester-feedback
+          - get-crash-logs
+
+  rovo:mcp:
+    - key: mrd-mcp
+      name: Mobile Release Desk
+      tools:
+        - list-tester-bugs
+        - get-tester-feedback
+        - get-crash-logs
+        - get-release-status
+
+  action:
+    - key: list-tester-bugs
+      name: List tester bugs
+      function: fn-list-bugs
+      actionVerb: GET
+      description: Lists Jira bugs created from TestFlight feedback, most reported
+        first. Optionally filter by build number (e.g. 214) or app version (e.g.
+        1.4.0).
+      inputs:
+        build:
+          title: Build number
+          type: string
+          required: false
+          description: TestFlight build number (CFBundleVersion), e.g. 214. Leave empty
+            for all builds.
+        version:
+          title: App version
+          type: string
+          required: false
+          description: Marketing version, e.g. 1.4.0. Leave empty for all versions.
+    - key: get-tester-feedback
+      name: Get tester feedback for an issue
+      function: fn-feedback
+      actionVerb: GET
+      description: Returns every TestFlight report merged into one Jira issue - tester
+        comments, devices, iOS versions, builds, battery and network - for
+        triage or fixing the bug.
+      inputs:
+        issueKey:
+          title: Jira issue key
+          type: string
+          required: false
+          description: The Jira issue key, e.g. HG-12. Defaults to the issue the user is
+            viewing.
+    - key: get-crash-logs
+      name: Get crash logs for an issue
+      function: fn-crash-logs
+      actionVerb: GET
+      description: Returns the crash logs TestFlight testers submitted for a Jira
+        issue, with build, device and iOS version, so a developer can find the
+        crashing line.
+      inputs:
+        issueKey:
+          title: Jira issue key
+          type: string
+          required: false
+          description: The Jira issue key, e.g. HG-12. Defaults to the issue the user is
+            viewing.
+    - key: get-release-status
+      name: Get release status
+      function: fn-release-status
+      actionVerb: GET
+      description: Returns App Store review status, history and rejection task for
+        each app version, plus TestFlight status and tester bug counts for its
+        builds.
+      inputs:
+        version:
+          title: App version
+          type: string
+          required: false
+          description: Marketing version, e.g. 1.4.0. Leave empty for all versions.
+
+  # ---------------------------------------------------------------------------
+  # Jira UI
+  # ---------------------------------------------------------------------------
+  jira:adminPage:
+    - key: mrd-admin
+      resource: main-ui-kit/entry
+      resolver:
+        function: admin-resolver
+      render: native
+      title: Mobile Release Desk
+      useAsGetStarted: true
+  jira:issuePanel:
+    - key: mrd-issue-panel
+      resource: main-ui-kit/entry-2
+      resolver:
+        function: panel-resolver
+      render: native
+      title: TestFlight reports
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+
+  # Makes the per-issue data searchable in JQL, e.g. mrdReports >= 3 or mrdBuild = "214"
+  jira:entityProperty:
+    - key: mrd-feedback-index
+      entityType: issue
+      propertyKey: mrd-feedback
+      values:
+        - path: buildNumber
+          type: string
+          searchAlias: mrdBuild
+        - path: appVersion
+          type: string
+          searchAlias: mrdVersion
+        - path: reportCount
+          type: number
+          searchAlias: mrdReports
+        - path: testerCount
+          type: number
+          searchAlias: mrdTesters
+        - path: kind
+          type: string
+          searchAlias: mrdKind
+
+  # ---------------------------------------------------------------------------
+  # App Store Connect webhook receiver
+  # ---------------------------------------------------------------------------
+  webtrigger:
+    - key: asc-webhook
+      function: webhook-fn
+      urlFormat: v2
+      response:
+        type: dynamic
+
+  function:
+    - key: admin-resolver
+      handler: resolvers/admin.handler
+    - key: panel-resolver
+      handler: resolvers/panel.handler
+    - key: webhook-fn
+      handler: webhook.handler
+    - key: fn-list-bugs
+      handler: rovo/actions.listTesterBugs
+    - key: fn-feedback
+      handler: rovo/actions.getTesterFeedback
+    - key: fn-crash-logs
+      handler: rovo/actions.getCrashLogs
+    - key: fn-release-status
+      handler: rovo/actions.getReleaseStatus
+
+resources:
+  - key: main-ui-kit
+    path: src/frontend/main-ui-kit
+    entry:
+      entry: jira-admin-page.jsx
+      entry-2: jira-issue-panel.jsx
+
+permissions:
+  scopes:
+    - storage:app
+    - read:jira-work
+    - write:jira-work
+    - manage:jira-project
+  external:
+    fetch:
+      backend:
+        - address: api.appstoreconnect.apple.com
+        - address: "*.apple.com"
+        - address: "*.mzstatic.com"
+
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/55c9db0a-a29c-4734-949c-ed0c7564aaeb
+  rovo:
+    tag: mrd
+    description: TestFlight feedback, crash logs and App Review status for iOS teams in Jira
+    keywords:
+      - testflight
+      - app-store
+      - ios
+      - releases
