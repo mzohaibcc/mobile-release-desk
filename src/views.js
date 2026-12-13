@@ -62,7 +62,10 @@ export async function testerBugs(store, visible, { build, version } = {}) {
     .filter((b) => allowed.has(b.issueKey))
     .sort((a, b) => b.reports.length - a.reports.length || String(b.lastReportAt).localeCompare(String(a.lastReportAt)))
     .map((b) => ({
-      issueKey: b.issueKey, summary: b.summary, kind: b.kind, reports: b.reports.length, testers: b.testers.length,
+      issueKey: b.issueKey, summary: b.summary,
+      // A bug that any tester's crash log points at counts as a crash, whatever the first report was.
+      kind: (b.crashSignatures || []).length ? 'crash' : b.kind,
+      reports: b.reports.length, testers: b.testers.length,
       builds: b.builds, devices: b.devices, lastReportAt: b.lastReportAt
     }));
 }

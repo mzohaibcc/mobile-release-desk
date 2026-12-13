@@ -17,7 +17,11 @@ Mobile Release Desk listens to App Store Connect webhooks and keeps Jira up to d
 
 ## Where it shows up
 
-- **Settings page** (Jira settings → Apps → Mobile Release Desk): choose a project, load sample data, type your own tester reports, connect App Store Connect.
+- **Release page** (sidebar → **Apps** → **Mobile Release Desk**), for everyone on the team:
+  - App Store and TestFlight status for every version, with the rejection task.
+  - Tester bugs ranked by how many testers hit them.
+  - A **Settings** button, for Jira admins.
+- **Settings page** (admins): choose a project, load sample data, type your own tester reports, connect App Store Connect.
 - **Issue panel**: on any tester bug, click **Apps** (View app actions) → **TestFlight reports** to see every merged report, device and crash log.
 - **Rovo agent** "Mobile Release Desk": *"What did testers report in build 215?"*, *"Why was 1.4.0 rejected?"*, *"Triage this issue."* It uses a reusable skill (`skills/triage-testflight-bug`) and 4 actions.
 - **MCP**: the same 4 actions are exposed through the Atlassian MCP server (`rovo:mcp`), so Claude Code, Cursor and other agents can read crash logs and fix the code. See [`mcp-skill/mobile-release-desk/SKILL.md`](mcp-skill/mobile-release-desk/SKILL.md).
@@ -25,7 +29,7 @@ Mobile Release Desk listens to App Store Connect webhooks and keeps Jira up to d
 
 ## Try it without an Apple account
 
-1. Open **Jira settings → Apps → Mobile Release Desk**.
+1. In Jira's sidebar open **Apps → Mobile Release Desk**, then click **Settings**.
 2. **Choose a project** (a software or business project with a Bug or Task type) and save.
 3. **Load sample data.** 14 webhooks for a fictional app, *Habit Garden*, are replayed through the real pipeline:
    - 8 tester reports become **5 bugs**, with **3 duplicates merged**: the login crash has 3 reports from 3 testers.

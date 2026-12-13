@@ -135,6 +135,14 @@ modules:
       render: native
       title: Mobile Release Desk
       useAsGetStarted: true
+  # "Mobile Release Desk" in Jira's Apps menu: the release at a glance for everyone.
+  jira:globalPage:
+    - key: mrd-global
+      resource: main-ui-kit/entry-3
+      resolver:
+        function: overview-resolver
+      render: native
+      title: Mobile Release Desk
   jira:issuePanel:
     - key: mrd-issue-panel
       resource: main-ui-kit/entry-2
@@ -181,6 +189,8 @@ modules:
       handler: resolvers/admin.handler
     - key: panel-resolver
       handler: resolvers/panel.handler
+    - key: overview-resolver
+      handler: resolvers/overview.handler
     - key: webhook-fn
       handler: webhook.handler
     - key: fn-list-bugs
@@ -198,6 +208,7 @@ resources:
     entry:
       entry: jira-admin-page.jsx
       entry-2: jira-issue-panel.jsx
+      entry-3: jira-global-page.jsx
 
 permissions:
   scopes:
