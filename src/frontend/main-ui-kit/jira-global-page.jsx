@@ -110,8 +110,8 @@ const App = () => {
         <Heading as="h2">Tester bugs, most reported first</Heading>
         <DynamicTable
           head={{ cells: [
-            { key: 'key', content: 'Issue' }, { key: 'summary', content: 'What testers see' }, { key: 'kind', content: 'Type' },
-            { key: 'reports', content: 'Reports' }, { key: 'builds', content: 'Builds' }, { key: 'devices', content: 'Devices' }, { key: 'last', content: 'Last report' }
+            { key: 'key', content: 'Issue', width: 9 }, { key: 'summary', content: 'What testers see', width: 33 }, { key: 'kind', content: 'Type', width: 9 },
+            { key: 'reports', content: 'Reports', width: 11 }, { key: 'builds', content: 'Builds', width: 9 }, { key: 'devices', content: 'Devices', width: 18 }, { key: 'last', content: 'Last report', width: 11 }
           ] }}
           rows={bugRows}
           rowsPerPage={20}

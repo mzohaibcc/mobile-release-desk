@@ -200,6 +200,14 @@ const App = () => {
       <Stack space="space.100">
         <Heading as="h2">1. Choose the Jira project</Heading>
         <Label labelFor="project">Project for tester bugs and App Review tasks</Label>
+        {projectOptions.length === 0 && (
+          <SectionMessage appearance="warning" title="No suitable project yet">
+            <Text>
+              This site has no software or business project you can use. <Link href={`${siteUrl}/jira/projects`} openNewTab>Create one</Link> (the Scrum or Kanban template works), then refresh this list.
+            </Text>
+            <Button onClick={load}>Refresh project list</Button>
+          </SectionMessage>
+        )}
         <Select id="project" options={projectOptions} value={selectedProject} onChange={(option) => setProjectKey(option?.value || null)} placeholder="Choose a project" />
         <Inline space="space.100" alignBlock="center">
           <LoadingButton appearance="primary" isLoading={busy === 'project'} isDisabled={!projectKey || projectKey === config.projectKey} onClick={saveProject}>Save project</LoadingButton>

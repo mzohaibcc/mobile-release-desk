@@ -4,7 +4,7 @@ You don't need an Apple developer account: sample data and "Try it yourself" go 
 
 ## 1. Install and set up (2 min)
 
-1. Open the **installation link** from the submission and install the app on your Jira site. Rovo must be enabled for step 4.
+1. Open the **installation link** from the submission and install the app on your Jira site. Rovo must be enabled for step 5.
 2. In Jira's sidebar, open **Apps → Mobile Release Desk**. If you don't see it, expand **Apps**. Click **Settings** (top right; Jira admins only).
 3. Under **1. Choose the Jira project**, pick a **software or business** project that has a *Bug* or *Task* work type, and click **Save project**.
    - Product Discovery and service projects are hidden on purpose.
@@ -48,6 +48,8 @@ In **Try it yourself**, type a tester report and click **Send as TestFlight feed
 - JQL: `mrdReports >= 3`, `mrdKind = "crash"`, `mrdBuild = "215"`.
 
 ## 5. Rovo agent (2 min)
+
+If there is no **Ask Rovo** button, Rovo isn't enabled on the site. New developer sites start without it: a site admin can turn it on at admin.atlassian.com. Everything else works without Rovo.
 
 Click **Ask Rovo** → choose the **Mobile Release Desk** agent (Change agent → search "Mobile Release Desk"), then ask:
 
