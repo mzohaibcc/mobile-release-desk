@@ -10,7 +10,7 @@
  */
 import { createAscToken } from './auth.js';
 import {
-  sampleFeedbackResponse, sampleCrashLog, sampleBuildResponse, sampleAppStoreVersionResponse,
+  sampleFeedbackResponse, feedbackResponseFor, sampleCrashLog, sampleBuildResponse, sampleAppStoreVersionResponse,
   sampleBuildUploadResponse, sampleBuildBetaDetailResponse, SAMPLE_REJECTION, SAMPLE_APP
 } from '../sample/fixtures.js';
 import { SAMPLE_SCREENSHOTS } from '../sample/screenshots.js';
@@ -130,17 +130,19 @@ export class AscApiClient {
 
 /** Answers every call from bundled fixtures; no network access at all. */
 export class SampleClient {
-  constructor() {
-    // The version state lives in the webhook payload; remember the latest one per version.
-    this.versionStates = {};
+  /** @param {object} [options.extraFeedback] one "Try it yourself" report (see tryItFeedback) */
+  constructor({ extraFeedback = null } = {}) {
+    this.extraFeedback = extraFeedback;
   }
 
   async getFeedback(kind, id) {
-    return sampleFeedbackResponse(id, (name) => `sample://${name}`);
+    const screenshotUrl = (name) => `sample://${name}`;
+    if (this.extraFeedback?.id === id) return feedbackResponseFor(this.extraFeedback, screenshotUrl);
+    return sampleFeedbackResponse(id, screenshotUrl);
   }
 
   async getCrashLog(id) {
-    return sampleCrashLog(id)?.data?.attributes?.logText ?? null;
+    return sampleCrashLog(id, this.extraFeedback)?.data?.attributes?.logText ?? null;
   }
 
   async getBuild(buildId) {

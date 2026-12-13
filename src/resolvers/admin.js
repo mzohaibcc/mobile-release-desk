@@ -7,10 +7,12 @@ import Resolver from '@forge/resolver';
 import { webTrigger, fetch } from '@forge/api';
 import crypto from 'node:crypto';
 import { jiraAsApp, jiraAsUser, store as makeStore, ascClientFromSettings, sampleClient } from '../platform.js';
-import { AscApiClient } from '../apple/client.js';
-import { SUBSCRIBED_EVENT_TYPES, parseWebhookEvent } from '../apple/events.js';
+import { AscApiClient, SampleClient } from '../apple/client.js';
+import { SUBSCRIBED_EVENT_TYPES, parseWebhookEvent, buildWebhookEvent } from '../apple/events.js';
+import { signLikeApple } from '../apple/auth.js';
 import { processEvent, SAMPLE_LABEL } from '../pipeline.js';
-import { sampleWebhookEvents } from '../sample/fixtures.js';
+import { deliver } from '../webhook.js';
+import { sampleWebhookEvents, tryItFeedback, TRY_DEVICES, TRY_CRASH_LOCATIONS } from '../sample/fixtures.js';
 
 const resolver = new Resolver();
 const WEBHOOK_KEY = 'asc-webhook';
@@ -55,6 +57,7 @@ resolver.define('getSettings', safe(async () => {
       sampleLoaded: bugs.some((b) => b.sample)
     },
     sampleEventCount: sampleWebhookEvents().length,
+    tryOptions: { devices: TRY_DEVICES, crashLocations: TRY_CRASH_LOCATIONS.map(({ value, label }) => ({ value, label })) },
     activity
   };
 }));
@@ -125,6 +128,39 @@ resolver.define('loadSampleStep', safe(async ({ payload }) => {
   const event = parseWebhookEvent(JSON.stringify(events[index]));
   const result = await processEvent(event, { jira: jiraAsApp(), store: makeStore(), client: sampleClient(), sample: true });
   return { index, total: events.length, eventType: event.type, result };
+}));
+
+/**
+ * "Try it yourself": turns a report typed on the settings page into an Apple
+ * webhook delivery for the sample app, signs it, and hands it to the same
+ * deliver() the web trigger uses. Verification, parsing, duplicate matching
+ * and Jira writes all run for real; only the Apple API answers come from the
+ * sample client.
+ */
+resolver.define('tryReport', safe(async ({ payload }) => {
+  await requireAdmin();
+  const comment = String(payload.comment || '').trim().slice(0, 1000);
+  if (!comment && !payload.crashAt) throw new Error('Type what the tester saw, or choose a crash location.');
+  const id = `SAMPLE-TRY-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+  const at = new Date().toISOString();
+  const feedback = tryItFeedback({ id, comment, device: payload.device, build: payload.build, crashAt: payload.crashAt, at });
+  const crash = feedback.type === 'crash';
+  const body = JSON.stringify(buildWebhookEvent({
+    type: crash ? 'betaFeedbackCrashSubmissionCreated' : 'betaFeedbackScreenshotSubmissionCreated',
+    eventId: crypto.randomUUID(),
+    instanceType: crash ? 'betaFeedbackCrashSubmissions' : 'betaFeedbackScreenshotSubmissions',
+    instanceId: id,
+    attributes: { timestamp: at }
+  }));
+  const secret = crypto.randomBytes(32).toString('hex');
+  const response = await deliver(
+    { method: 'POST', headers: { 'x-apple-signature': signLikeApple(body, secret) }, body },
+    { store: makeStore(), secret, jira: jiraAsApp(), getClient: async () => new SampleClient({ extraFeedback: feedback }), sample: true }
+  );
+  const result = JSON.parse(response.body);
+  if (response.statusCode !== 200) throw new Error(result.error || `Delivery failed with ${response.statusCode}`);
+  const saved = await makeStore().getFeedback(id);
+  return { result, merged: Boolean(saved?.merged), matchScore: saved?.matchScore ?? null, crashSignature: saved?.crashSignature ?? null };
 }));
 
 /** Deletes every Jira issue and version the sample created, then the stored records. */

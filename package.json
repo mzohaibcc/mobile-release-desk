@@ -1,4 +1,13 @@
 {
+  "name": "mobile-release-desk",
+  "version": "3.3.0",
+  "private": true,
+  "description": "Forge app for Jira: TestFlight feedback becomes Jira bugs, duplicates merge, App Review rejections become tasks.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "forge lint"
+  },
   "dependencies": {
     "@forge/api": "^8.6.0",
     "@forge/bridge": "^7.0.0",

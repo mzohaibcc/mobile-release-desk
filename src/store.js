@@ -100,6 +100,10 @@ export class Store {
     return this.kv.set(`bug:${record.issueKey}`, record);
   }
 
+  deleteBug(issueKey) {
+    return this.kv.delete(`bug:${issueKey}`);
+  }
+
   async listBugs() {
     return (await this.kv.listByPrefix('bug:')).map((r) => r.value);
   }

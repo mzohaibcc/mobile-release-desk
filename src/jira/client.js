@@ -9,7 +9,7 @@
 export class JiraClient {
   /**
    * @param {Function} request (path: string, init?: object) => Promise<Response>
-   *   `path` is already a safe, encoded path (see makeRequester in src/jira/requester.js).
+   *   `path` is already a safe, encoded path (platform.js builds it from encodeURIComponent'd parts).
    */
   constructor(request) {
     this.request = request;

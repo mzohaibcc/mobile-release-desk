@@ -35,6 +35,15 @@ export async function handler(request) {
 
   const secret = await store.getWebhookSecret();
   if (!secret) return reply(503, { error: 'Webhook not set up yet. Connect App Store Connect on the settings page.' });
+  return deliver(request, { store, secret, jira: jiraAsApp(), getClient: () => ascClientFromSettings(store), sample: false });
+}
+
+/**
+ * Verifies, parses and processes one delivery. The web trigger uses it for
+ * Apple's deliveries; "Try it yourself" on the settings page uses it with a
+ * one-off secret and the sample client, so typed reports take the same path.
+ */
+export async function deliver(request, { store, secret, jira, getClient, sample }) {
   if (!verifyAppleSignature(request.body || '', header(request, 'x-apple-signature'), secret)) {
     console.warn('Rejected webhook delivery with a missing or invalid x-apple-signature');
     return reply(401, { error: 'Invalid signature' });
@@ -50,19 +59,19 @@ export async function handler(request) {
   if (event.kind === 'ignored') return reply(200, { ok: true, ignored: event.type });
 
   try {
-    const client = await ascClientFromSettings(store);
+    const client = await getClient();
     if (!client) return reply(503, { error: 'App Store Connect API key is not configured' });
-    const result = await processEvent(event, { jira: jiraAsApp(), store, client, sample: false });
+    const result = await processEvent(event, { jira, store, client, sample });
     console.log(`Processed ${event.type} ${event.eventId}: ${result.message}`);
     return reply(200, { ok: true, ...result });
   } catch (error) {
     if (error instanceof NotConfiguredError) {
-      await store.logActivity({ kind: 'error', message: error.message });
+      await store.logActivity({ kind: 'error', message: error.message, sample });
       return reply(503, { error: error.message });
     }
     console.error(`Failed to process ${event.type} ${event.eventId}: ${error.stack || error.message}`);
-    await store.logActivity({ kind: 'error', message: `Could not process ${event.type}: ${error.message}` });
+    await store.logActivity({ kind: 'error', message: `Could not process ${event.type}: ${error.message}`, sample });
     // 500 makes the delivery show as failed in App Store Connect so it can be resent.
-    return reply(500, { error: 'Processing failed; see the app logs' });
+    return reply(500, { error: sample ? error.message : 'Processing failed; see the app logs' });
   }
 }

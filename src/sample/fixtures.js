@@ -70,13 +70,18 @@ const eventId = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 /** Returns the Apple API response for one feedback submission (include=build,tester). */
 export function sampleFeedbackResponse(feedbackId, screenshotUrlFor) {
   const fb = FEEDBACK.find((f) => f.id === feedbackId);
-  if (!fb) return null;
+  return fb ? feedbackResponseFor(fb, screenshotUrlFor) : null;
+}
+
+/** Apple's response for any feedback item in the FEEDBACK format, including "Try it yourself" reports. */
+export function feedbackResponseFor(fb, screenshotUrlFor) {
+  const tester = fb.testerInfo || testers[fb.tester];
   const build = SAMPLE_BUILDS[fb.build];
   const type = fb.type === 'crash' ? 'betaFeedbackCrashSubmissions' : 'betaFeedbackScreenshotSubmissions';
   const attributes = {
     createdDate: fb.at,
     comment: fb.comment,
-    email: testers[fb.tester].email,
+    email: tester.email,
     ...devices[fb.device],
     appPlatform: 'IOS',
     devicePlatform: 'IOS',
@@ -102,14 +107,14 @@ export function sampleFeedbackResponse(feedbackId, screenshotUrlFor) {
     },
     included: [
       { type: 'builds', id: fb.build, attributes: { version: build.version, uploadedDate: build.uploadedDate } },
-      { type: 'betaTesters', id: fb.tester, attributes: testers[fb.tester] }
+      { type: 'betaTesters', id: fb.tester, attributes: tester }
     ]
   };
 }
 
 /** Returns the crash log Apple's `/crashLog` endpoint would return. */
-export function sampleCrashLog(feedbackId) {
-  const fb = FEEDBACK.find((f) => f.id === feedbackId);
+export function sampleCrashLog(feedbackId, extra = null) {
+  const fb = extra?.id === feedbackId ? extra : FEEDBACK.find((f) => f.id === feedbackId);
   return fb?.crashLog ? { data: { type: 'betaCrashLogs', id: `${feedbackId}-LOG`, attributes: { logText: fb.crashLog } } } : null;
 }
 
@@ -209,5 +214,42 @@ export function sampleWebhookEvents() {
   ];
 }
 
-/** True for ids that belong to sample data (used by "Remove sample data"). */
-export const isSampleId = (id) => typeof id === 'string' && id.startsWith('SAMPLE-');
+// ---- "Try it yourself": a report the user writes, sent through the real pipeline ----
+
+/** Devices a "Try it yourself" report can come from (keys of `devices`). */
+export const TRY_DEVICES = [
+  { value: 'pro16', label: 'iPhone 16 Pro, iOS 26.2' },
+  { value: 'air', label: 'iPhone Air, iOS 26.2' },
+  { value: 'i15', label: 'iPhone 15, iOS 26.1' },
+  { value: 'se3', label: 'iPhone SE (3rd gen), iOS 18.7' },
+  { value: 'ipad', label: 'iPad Air 11" (M2), iOS 26.2' }
+];
+
+/** Where a simulated crash happened. The first matches the sample login crash. */
+export const TRY_CRASH_LOCATIONS = [
+  { value: 'auth', label: 'AuthCoordinator.swift:88 (same place as the login crash)', frame: 'AuthCoordinator.handleAppleCredential(_:) + 412 (AuthCoordinator.swift:88)' },
+  { value: 'stats', label: 'StatsChartView.swift:212 (somewhere new)', frame: 'StatsChartView.monthlyBuckets(for:) + 188 (StatsChartView.swift:212)' }
+];
+
+/**
+ * A feedback item for a report typed on the settings page. It belongs to the
+ * sample app (build 214 or 215), so "Remove sample data" cleans it up too.
+ */
+export function tryItFeedback({ id, comment, device, build, crashAt, at }) {
+  const crash = TRY_CRASH_LOCATIONS.find((c) => c.value === crashAt);
+  return {
+    id,
+    type: crash ? 'crash' : 'screenshot',
+    build: build === '215' ? 'SAMPLE-BUILD-215' : 'SAMPLE-BUILD-214',
+    tester: `${id}-TESTER`,
+    testerInfo: { firstName: 'Simulated', lastName: 'Tester', email: null },
+    device: devices[device] ? device : 'pro16',
+    at,
+    comment,
+    battery: 64,
+    connection: 'WIFI',
+    crashLog: crash
+      ? `Exception Type:  EXC_BREAKPOINT (SIGTRAP)\nTermination Reason: SIGNAL 5 Trace/BPT trap: 5\n\nThread 0 Crashed:\n0  libswiftCore.dylib  _assertionFailure(_:_:file:line:flags:) + 1388\n1  HabitGarden  ${crash.frame}\n2  SwiftUICore  ViewGraph.updateOutputs(async:) + 220`
+      : undefined
+  };
+}

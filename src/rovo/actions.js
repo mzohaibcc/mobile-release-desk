@@ -10,11 +10,27 @@
 import { store as makeStore, jiraAsUser } from '../platform.js';
 import { issueFeedback, crashLogs, testerBugs, releaseStatus } from '../views.js';
 
-/** Returns the subset of issue keys the current user can see in Jira. */
+/**
+ * Returns the subset of issue keys the current user can see in Jira.
+ * Uses bulk fetch rather than a `key in (...)` search: JQL fails the whole
+ * query when one key was deleted, while bulk fetch reports it separately.
+ */
 async function visibleTo(keys) {
-  if (!keys.length) return [];
-  const issues = await jiraAsUser().search(`key in (${keys.map((k) => `"${k}"`).join(',')})`, ['summary'], 100);
-  return issues.map((i) => i.key);
+  const jira = jiraAsUser();
+  const visible = new Set();
+  for (let i = 0; i < keys.length; i += 100) {
+    const chunk = keys.slice(i, i + 100);
+    const res = await jira.call('POST', '/rest/api/3/issue/bulkfetch', { issueIdsOrKeys: chunk, fields: ['summary'] });
+    for (const issue of res?.issues || []) visible.add(issue.key);
+  }
+  return keys.filter((k) => visible.has(k));
+}
+
+/** True when the current user can browse the project Mobile Release Desk files into. */
+async function canBrowseProject(projectKey) {
+  if (!projectKey) return true;
+  const res = await jiraAsUser().call('GET', `/rest/api/3/mypermissions?projectKey=${encodeURIComponent(projectKey)}&permissions=BROWSE_PROJECTS`, undefined, { allow404: true });
+  return Boolean(res?.permissions?.BROWSE_PROJECTS?.havePermission);
 }
 
 /** Picks the issue key from the inputs, or from the issue the user has open. */
@@ -65,6 +81,11 @@ export async function listTesterBugs(payload) {
 /** GET: App Store review and TestFlight status for versions and builds. */
 export async function getReleaseStatus(payload) {
   const version = payload.version ? String(payload.version).replace(/^v/i, '') : undefined;
-  const versions = await releaseStatus(makeStore(), { version });
+  const store = makeStore();
+  const { projectKey } = await store.getConfig();
+  if (!(await canBrowseProject(projectKey))) {
+    return { count: 0, versions: [], message: 'You do not have permission to see the Jira project Mobile Release Desk files into.' };
+  }
+  const versions = await releaseStatus(store, { version });
   return { count: versions.length, versions };
 }

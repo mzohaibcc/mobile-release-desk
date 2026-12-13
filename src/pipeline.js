@@ -11,7 +11,7 @@
  * client differs (AscApiClient vs SampleClient).
  */
 import { createHash } from 'node:crypto';
-import { tokenize, findDuplicate } from './core/similarity.js';
+import { tokenize, findDuplicate, crashSignature } from './core/similarity.js';
 import { normalizeFeedback, normalizeBuild, normalizeAppStoreVersion, stateLabel, REJECTED_VERSION_STATES, RELEASED_VERSION_STATES } from './apple/normalize.js';
 import { JiraClient } from './jira/client.js';
 import * as adf from './jira/adf.js';
@@ -201,7 +201,7 @@ async function createRejectionTask(version, state, record, ctx) {
   const rejection = await ctx.client.getRejectionDetails(version.id);
   const bugs = (await ctx.store.listBugs()).filter((b) => !version.buildNumber || (b.builds || []).includes(version.buildNumber));
   const ranked = rejection?.message
-    ? bugs.map((b) => ({ bug: b, match: findDuplicate(tokenize(rejection.message), [{ issueKey: b.issueKey, tokens: b.tokens }], { threshold: 0.1 }) }))
+    ? bugs.map((b) => ({ bug: b, match: findDuplicate(tokenize(rejection.message), [{ issueKey: b.issueKey, tokens: b.tokens }], { threshold: 0.1, minJaccard: 0 }) }))
       .filter((r) => r.match).sort((a, b) => b.match.score - a.match.score)
     : [];
   const likely = ranked[0]?.bug || null;
@@ -245,7 +245,8 @@ export function summaryFor(feedback) {
     .replace(/^[A-Za-z ]{2,20}:\s+/, '')   // "Small thing: the button..." -> "the button..."
     .replace(/[.!]+$/, '');
   const sentence = chosen ? chosen[0].toUpperCase() + chosen.slice(1) : '';
-  const body = sentence || (feedback.kind === 'crash' ? `App crashed on ${feedback.device.name}` : `Feedback from ${feedback.device.name}`);
+  const crashed = feedback.crashSignature ? `App crashed in ${feedback.crashSignature}` : `App crashed on ${feedback.device.name}`;
+  const body = sentence || (feedback.kind === 'crash' ? crashed : `Feedback from ${feedback.device.name}`);
   return `${prefix} ${body.length > 120 ? `${body.slice(0, 117)}...` : body}`;
 }
 
@@ -325,20 +326,26 @@ async function handleFeedback(event, ctx) {
   if (!response) return { status: 'skipped', message: `Feedback ${event.instanceId} no longer exists in App Store Connect` };
   const crashLog = kind === 'crash' ? await ctx.client.getCrashLog(event.instanceId) : null;
   const feedback = normalizeFeedback(response, { kind, crashLog });
+  feedback.crashSignature = crashSignature(feedback.crashLog);
   const testerKey = await testerKeyFor(feedback.tester, ctx.store);
   const build = feedback.build.id ? (await ctx.store.getBuild(feedback.build.number)) || (await loadBuild(feedback.build.id, ctx)) : null;
 
   const tokens = tokenize(feedback.comment);
   const candidates = (await ctx.store.listBugs()).filter((b) => !feedback.bundleId || !b.bundleId || b.bundleId === feedback.bundleId);
   // Crash reports and screenshot feedback can describe the same bug, so all kinds are compared.
-  const match = findDuplicate(tokens, candidates);
+  let match = findDuplicate(tokens, candidates, { crashSignature: feedback.crashSignature });
+  // The matching bug may have been deleted in Jira since: forget it and file a new one.
+  const issue = match ? await ctx.jira.getIssue(match.issueKey, 'status') : null;
+  if (match && !issue) {
+    await ctx.store.deleteBug(match.issueKey);
+    match = null;
+  }
 
   let issueKey;
   let message;
   if (match) {
     issueKey = match.issueKey;
     const bug = candidates.find((b) => b.issueKey === issueKey);
-    const issue = await ctx.jira.getIssue(issueKey, 'status');
     const isDone = issue?.fields?.status?.statusCategory?.key === 'done';
     const newBuild = feedback.build.number && !bug.builds.includes(feedback.build.number);
     const reportNumber = bug.reports.length + 1;
@@ -348,7 +355,9 @@ async function handleFeedback(event, ctx) {
         adf.strong(isDone ? 'Possible regression: ' : `Report #${reportNumber}: `),
         adf.text(isDone
           ? `this bug is marked done, but a tester reported it again on ${buildLabel(build)}.`
-          : `another tester hit this${newBuild ? ` on a new build, ${buildLabel(build)}` : ''}. Matched on "${match.shared.join('", "')}" (similarity ${match.score}).`)
+          : `another tester hit this${newBuild ? ` on a new build, ${buildLabel(build)}` : ''}. ${match.crashSignature
+            ? `Same crash location: ${match.crashSignature}.`
+            : `Matched on "${match.shared.join('", "')}" (similarity ${match.score}).`}`)
       )),
       ...reportBlocks(feedback, build)
     ));
@@ -361,6 +370,7 @@ async function handleFeedback(event, ctx) {
       testers: [...new Set([...bug.testers, testerKey].filter(Boolean))],
       devices: [...new Set([...bug.devices, feedback.device.name])],
       osVersions: [...new Set([...(bug.osVersions || []), feedback.device.osVersion].filter(Boolean))],
+      crashSignatures: [...new Set([...(bug.crashSignatures || []), feedback.crashSignature].filter(Boolean))],
       lastReportAt: feedback.createdDate,
       sample: ctx.sample
     };
@@ -406,6 +416,7 @@ async function handleFeedback(event, ctx) {
       testers: [testerKey].filter(Boolean),
       devices: [feedback.device.name],
       osVersions: [feedback.device.osVersion].filter(Boolean),
+      crashSignatures: [feedback.crashSignature].filter(Boolean),
       firstReportAt: feedback.createdDate,
       lastReportAt: feedback.createdDate,
       sample: ctx.sample
